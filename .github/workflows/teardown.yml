@@ -1,0 +1,52 @@
+# FinOps safety net: destroys a stack on a schedule so a forgotten demo can't drain
+# the student credit overnight. Turn on by setting repository variable AUTO_TEARDOWN=true.
+# Rebuilding is one `tofu apply` (about 15-25 minutes).
+name: teardown
+
+on:
+  schedule:
+    - cron: "41 17 * * *"   # 17:41 UTC = 23:11 in Sri Lanka
+  workflow_dispatch:
+    inputs:
+      stack:
+        type: choice
+        options: [secondary, primary]
+        default: secondary
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  destroy:
+    if: vars.AUTO_TEARDOWN == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: infra
+    strategy:
+      max-parallel: 1
+      matrix:
+        # secondary first: it depends on the primary's Cosmos DB account
+        stack: ${{ github.event_name == 'workflow_dispatch' && fromJSON(format('["{0}"]', github.event.inputs.stack)) || fromJSON('["secondary","primary"]') }}
+    defaults:
+      run:
+        working-directory: infra/live
+    env:
+      TF_VAR_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: "1.13.9"
+      - run: >
+          tofu init
+          -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}"
+          -backend-config="storage_account_name=${{ vars.TFSTATE_ACCOUNT }}"
+          -backend-config="container_name=tfstate"
+          -backend-config="key=prod-${{ matrix.stack }}.tfstate"
+          -backend-config="use_azuread_auth=true"
+          -backend-config="use_oidc=true"
+      - run: tofu destroy -auto-approve -input=false -var-file="env/${{ matrix.stack }}.tfvars"

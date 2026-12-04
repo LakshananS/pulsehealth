@@ -1,0 +1,6 @@
+# Trivy IaC findings we accept, each with a reason (reviewed like dc-suppressions.xml).
+#
+# Event Hubs keeps public network access ON by design: hospital gateways send over the
+# internet. It is restricted by an IP allow-list and Entra ID auth (local auth disabled).
+# Add the exact Trivy check ID here if the scan flags it, e.g.:
+# AVD-AZU-XXXX

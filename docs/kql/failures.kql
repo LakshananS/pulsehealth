@@ -1,0 +1,9 @@
+// Everything that went wrong in the last hour, by service: exceptions, failed
+// dependency calls (Event Hubs, Service Bus, Cosmos DB, Redis) and HTTP 5xx.
+union
+  (exceptions | project timestamp, cloud_RoleName, kind = "exception", detail = outerMessage),
+  (dependencies | where success == false | project timestamp, cloud_RoleName, kind = strcat("dependency:", type), detail = name),
+  (requests | where toint(resultCode) >= 500 | project timestamp, cloud_RoleName, kind = "http-5xx", detail = name)
+| where timestamp > ago(1h)
+| summarize count() by cloud_RoleName, kind, detail
+| order by count_ desc

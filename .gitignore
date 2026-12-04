@@ -1,0 +1,19 @@
+target/
+*.log
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# OpenTofu (phase 5)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+infra/live/backend/*.hcl
+.terraform.lock.hcl.bak
+
+# Never commit real secrets
+.env

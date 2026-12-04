@@ -1,0 +1,17 @@
+spring:
+  cloud:
+    azure:
+      credential:
+        managed-identity-enabled: true
+        client-id: ${AZURE_CLIENT_ID}
+
+pulse:
+  eventhubs:
+    connection-string: ""
+    namespace: ${EVENTHUBS_NAMESPACE}       # FQDN, e.g. evhns-pulse-prod-ci.servicebus.windows.net
+  storage:
+    connection-string: ""
+    account-url: ${STORAGE_ACCOUNT_URL}
+    create-containers: false
+  archiver:
+    flush-ms: 300000

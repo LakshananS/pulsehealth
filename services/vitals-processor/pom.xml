@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>lk.ousl.pulsehealth</groupId>
+    <artifactId>pulsehealth-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>vitals-processor</artifactId>
+  <name>vitals-processor</name>
+
+  <dependencies>
+    <dependency>
+      <groupId>lk.ousl.pulsehealth</groupId>
+      <artifactId>common-model</artifactId>
+    </dependency>
+    <!-- Service Bus, Cosmos DB and Blob clients (emulator locally, managed identity in Azure) -->
+    <dependency>
+      <groupId>lk.ousl.pulsehealth</groupId>
+      <artifactId>common-azure</artifactId>
+    </dependency>
+
+    <!-- REST API for dashboards + /actuator/health -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-web</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-actuator</artifactId>
+    </dependency>
+
+    <!-- Event Hubs consumer: wraps EventProcessorClient (partition balancing + Blob checkpoints) -->
+    <dependency>
+      <groupId>com.azure.spring</groupId>
+      <artifactId>spring-cloud-azure-stream-binder-eventhubs</artifactId>
+    </dependency>
+
+    <!-- Hot tier: latest vitals, de-duplication keys, device last-seen -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-data-redis</artifactId>
+    </dependency>
+    <!-- Adds Entra ID (passwordless) sign-in for Azure Managed Redis; inactive locally -->
+    <dependency>
+      <groupId>com.azure.spring</groupId>
+      <artifactId>spring-cloud-azure-starter-data-redis-lettuce</artifactId>
+    </dependency>
+
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-test</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+    </plugins>
+  </build>
+</project>

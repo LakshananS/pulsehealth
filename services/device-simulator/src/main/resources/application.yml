@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: device-simulator
+  main:
+    web-application-type: none   # no HTTP server, just a sender
+
+sim:
+  devices: ${SIM_DEVICES:50}
+  interval-ms: ${SIM_INTERVAL_MS:3000}
+  anomaly-every-s: ${SIM_ANOMALY_EVERY_S:30}
+  dropout-every-s: ${SIM_DROPOUT_EVERY_S:120}
+  event-hub: telemetry
+  # Local: the emulator's published development connection string.
+  connection-string: ${EVENTHUBS_CONNECTION_STRING:Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+  # Azure (phase 5): set EVENTHUBS_CONNECTION_STRING to empty and EVENTHUBS_NAMESPACE
+  # to <name>.servicebus.windows.net; sign-in comes from `az login` / managed identity.
+  namespace: ${EVENTHUBS_NAMESPACE:}
+
+logging:
+  level:
+    com.azure: WARN

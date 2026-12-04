@@ -1,0 +1,7 @@
+// JVM health per service, collected automatically by the Application Insights Java agent.
+// Heap use near the limit or long GC pauses would threaten the latency budget.
+performanceCounters
+| where name in ("% Processor Time Normalized", "Available Bytes", "Private Bytes")
+    or category == "JVM"
+| summarize avg(value) by cloud_RoleName, name, bin(timestamp, 5m)
+| render timechart

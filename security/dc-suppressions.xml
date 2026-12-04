@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OWASP Dependency-Check suppressions.
+
+  Rule for this team: a suppression is a reviewed risk decision, not a way to
+  make the build green. Every entry MUST have:
+    - <notes> saying WHY it does not affect us (or why there is no fix yet)
+    - an until="YYYY-MM-DD" expiry, after which the build fails again
+    - a pull request reviewed by a second team member
+
+  Example (commented out):
+
+  <suppress until="2027-03-01">
+    <notes>CVE-XXXX-YYYY: affects the Jetty HTTP/3 module, which we do not use.
+           Reviewed by A. Perera and N. Silva on 2026-12-04.</notes>
+    <packageUrl regex="true">^pkg:maven/org\.eclipse\.jetty/jetty-http3.*$</packageUrl>
+    <cve>CVE-XXXX-YYYY</cve>
+  </suppress>
+-->
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+</suppressions>

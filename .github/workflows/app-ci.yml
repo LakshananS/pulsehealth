@@ -1,0 +1,197 @@
+# DevSecOps pipeline for the Java services.
+#
+# Gates run cheapest-first, and each one stops the line:
+#   1 build + unit tests  ->  2 SonarQube Cloud (SAST)  ->  3 OWASP Dependency-Check + SBOM
+#   ->  4 Docker build  ->  5 Trivy image scan  ->  6 push to ACR  ->  7 blue/green deploy
+#
+# A vulnerable JAR (e.g. log4j-core 2.14.1) is stopped at gate 3, BEFORE any image exists.
+#
+# Repository settings this workflow needs (Settings -> Secrets and variables -> Actions):
+#   secrets: NVD_API_KEY, SONAR_TOKEN
+#   vars:    SONAR_ORGANIZATION, SONAR_PROJECT_KEY,
+#            AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID   (OIDC, no client secret)
+#            ACR_NAME, RESOURCE_GROUP, NAME_PREFIX                     (from `tofu output`)
+
+name: app-ci
+
+on:
+  push:
+    branches: [main]
+    paths: ["services/**", "pom.xml", "Dockerfile", "security/**", ".github/workflows/app-ci.yml"]
+  pull_request:
+    paths: ["services/**", "pom.xml", "Dockerfile", "security/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write   # upload SARIF to GitHub code scanning
+  id-token: write          # OIDC token for Azure login
+  actions: read
+
+concurrency:
+  group: app-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  JAVA_VERSION: "21"
+
+jobs:
+  # ------------------------------------------------------------------ 1
+  build-test:
+    name: 1 · Build and unit test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Compile, test, coverage
+        run: mvn -B verify
+      - name: Keep test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: services/*/target/surefire-reports/
+
+  # ------------------------------------------------------------------ 2
+  sast:
+    name: 2 · SonarQube Cloud quality gate
+    needs: build-test
+    runs-on: ubuntu-latest
+    if: vars.SONAR_ORGANIZATION != ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # full history: Sonar needs it to tell new code from old
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Analyse and wait for the quality gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: >
+          mvn -B verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.organization=${{ vars.SONAR_ORGANIZATION }}
+          -Dsonar.projectKey=${{ vars.SONAR_PROJECT_KEY }}
+          -Dsonar.qualitygate.wait=true
+
+  # ------------------------------------------------------------------ 3
+  dependency-scan:
+    name: 3 · OWASP Dependency-Check + SBOM
+    needs: build-test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+          cache: maven
+      - name: Cache the NVD vulnerability database
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/owasp/dependency-check-data
+          key: nvd-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: nvd-${{ runner.os }}-
+      - name: Install modules (no tests, already run)
+        run: mvn -B -q install -DskipTests
+      - name: Dependency-Check (fails on CVSS >= 7)
+        run: >
+          mvn -B org.owasp:dependency-check-maven:aggregate
+          -DnvdApiKey=${{ secrets.NVD_API_KEY }}
+      - name: Software Bill of Materials (CycloneDX)
+        if: always()
+        run: mvn -B -q org.cyclonedx:cyclonedx-maven-plugin:makeAggregateBom
+      - name: Findings to GitHub code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: target/dependency-check-report.sarif
+          category: dependency-check
+      - name: Keep reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-and-sbom
+          path: |
+            target/dependency-check-report.html
+            target/dependency-check-report.json
+            target/bom.json
+
+  # ------------------------------------------------------------------ 4, 5, 6
+  images:
+    name: 4-6 · Build, Trivy scan, push (${{ matrix.service }})
+    needs: [dependency-scan, sast]
+    # sast is skipped when Sonar isn't configured yet; don't let that block images
+    if: always() && needs.dependency-scan.result == 'success' && (needs.sast.result == 'success' || needs.sast.result == 'skipped')
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        service: [vitals-processor, alert-service, audit-archiver, device-simulator]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Docker build (tag = commit SHA)
+        run: docker build --build-arg SERVICE=${{ matrix.service }} -t ${{ matrix.service }}:${{ github.sha }} .
+      - name: Trivy image scan (fails on fixable CRITICAL/HIGH)
+        uses: aquasecurity/trivy-action@v0.36.0  # pin to the release commit SHA: see docs/SUPPLY-CHAIN.md
+        with:
+          image-ref: ${{ matrix.service }}:${{ github.sha }}
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+      - name: Trivy SARIF for code scanning
+        if: always()
+        uses: aquasecurity/trivy-action@v0.36.0  # pin to the release commit SHA: see docs/SUPPLY-CHAIN.md
+        with:
+          image-ref: ${{ matrix.service }}:${{ github.sha }}
+          format: sarif
+          output: trivy-${{ matrix.service }}.sarif
+          exit-code: "0"
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: trivy-${{ matrix.service }}.sarif
+          category: trivy-${{ matrix.service }}
+      - name: Azure login (OIDC, no stored secret)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ACR_NAME != ''
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Push to Azure Container Registry
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ACR_NAME != ''
+        run: |
+          az acr login --name "${{ vars.ACR_NAME }}"
+          IMAGE="${{ vars.ACR_NAME }}.azurecr.io/${{ matrix.service }}:${{ github.sha }}"
+          docker tag ${{ matrix.service }}:${{ github.sha }} "$IMAGE"
+          docker push "$IMAGE"
+
+  # ------------------------------------------------------------------ 7
+  deploy:
+    name: 7 · Deploy to Container Apps
+    needs: images
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ACR_NAME != ''
+    runs-on: ubuntu-latest
+    environment: production      # add a required reviewer in repo settings for a manual gate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy
+        env:
+          RG: ${{ vars.RESOURCE_GROUP }}
+          PREFIX: ${{ vars.NAME_PREFIX }}
+          REGISTRY: ${{ vars.ACR_NAME }}.azurecr.io
+          TAG: ${{ github.sha }}
+        run: bash scripts/deploy.sh

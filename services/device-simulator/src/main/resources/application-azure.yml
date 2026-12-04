@@ -1,0 +1,11 @@
+# Running as a Container App: Entra ID via the app's managed identity, no keys.
+spring:
+  cloud:
+    azure:
+      credential:
+        managed-identity-enabled: true
+        client-id: ${AZURE_CLIENT_ID}
+
+sim:
+  connection-string: ""
+  namespace: ${EVENTHUBS_NAMESPACE}   # FQDN

@@ -1,0 +1,11 @@
+// Where does the latency go? Detection (processor) vs end-to-end (dashboard).
+// The gap between them is Service Bus + alert-service time.
+let detect = traces
+    | where message startswith "ALERT type="
+    | extend ms = toint(extract(@"latencyMs=(-?\d+)", 1, message)), stage = "1 detected (processor)";
+let deliver = traces
+    | where message startswith "ALERT_DELIVERED"
+    | extend ms = toint(extract(@"latencyMs=(-?\d+)", 1, message)), stage = "2 delivered (dashboard)";
+union detect, deliver
+| where ms >= 0
+| summarize p95 = percentile(ms, 95), p99 = percentile(ms, 99) by stage

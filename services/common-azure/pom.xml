@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  common-azure: thin helpers shared by the services.
+   - AzureClients: builds SDK clients from EITHER a local emulator connection
+     string OR an Azure endpoint + managed identity (no keys in Azure).
+   - GzipNdjsonBlobWriter: batches lines into immutable gzip block blobs.
+   - AlertMessages: maps Alert <-> Service Bus message.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>lk.ousl.pulsehealth</groupId>
+    <artifactId>pulsehealth-parent</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <relativePath>../../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>common-azure</artifactId>
+  <name>common-azure</name>
+
+  <dependencies>
+    <dependency>
+      <groupId>lk.ousl.pulsehealth</groupId>
+      <artifactId>common-model</artifactId>
+    </dependency>
+    <!-- Starters are used only for their BOM-managed SDK jars; their auto-configuration
+         stays inactive because we never set spring.cloud.azure.* for these clients. -->
+    <dependency>
+      <groupId>com.azure.spring</groupId>
+      <artifactId>spring-cloud-azure-starter-servicebus</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.azure.spring</groupId>
+      <artifactId>spring-cloud-azure-starter-cosmos</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.azure.spring</groupId>
+      <artifactId>spring-cloud-azure-starter-storage-blob</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.azure.spring</groupId>
+      <artifactId>spring-cloud-azure-starter-eventhubs</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>com.azure</groupId>
+      <artifactId>azure-messaging-eventhubs-checkpointstore-blob</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.slf4j</groupId>
+      <artifactId>slf4j-api</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

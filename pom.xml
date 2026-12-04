@@ -1,0 +1,148 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Parent POM: one place to pin versions and security tooling for every service.
+  First principle: if each service chose its own library versions, a CVE fix would
+  have to be applied N times. Here it is applied once, and every module inherits
+  the same Dependency-Check gate.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-parent</artifactId>
+    <!-- Spring Cloud Azure 7.x supports Spring Boot 4.0.x -->
+    <version>4.0.10</version>
+    <relativePath/>
+  </parent>
+
+  <groupId>lk.ousl.pulsehealth</groupId>
+  <artifactId>pulsehealth-parent</artifactId>
+  <version>0.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+  <name>PulseHealth telemetry platform</name>
+
+  <modules>
+    <module>services/common-model</module>
+    <module>services/common-azure</module>
+    <module>services/vitals-processor</module>
+    <module>services/alert-service</module>
+    <module>services/audit-archiver</module>
+    <module>services/device-simulator</module>
+  </modules>
+
+  <properties>
+    <java.version>21</java.version>
+    <spring-cloud.version>2025.1.5</spring-cloud.version>
+    <spring-cloud-azure.version>7.2.0</spring-cloud-azure.version>
+
+    <!-- Security / quality tooling -->
+    <dependency-check.version>13.0.0</dependency-check.version>
+    <cyclonedx.version>2.9.3</cyclonedx.version>
+    <sonar-maven.version>5.9.0.7382</sonar-maven.version>
+    <!-- Block any dependency with a CVSS score of 7.0 (HIGH) or above -->
+    <failBuildOnCVSS>7</failBuildOnCVSS>
+    <!-- Supplied by CI as -DnvdApiKey=...; empty locally (slow first update) -->
+    <nvdApiKey></nvdApiKey>
+
+    <!-- SonarQube Cloud: override with -Dsonar.organization=... -Dsonar.projectKey=... -->
+    <sonar.host.url>https://sonarcloud.io</sonar.host.url>
+    <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+  </properties>
+
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>lk.ousl.pulsehealth</groupId>
+        <artifactId>common-model</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>lk.ousl.pulsehealth</groupId>
+        <artifactId>common-azure</artifactId>
+        <version>${project.version}</version>
+      </dependency>
+      <dependency>
+        <groupId>org.springframework.cloud</groupId>
+        <artifactId>spring-cloud-dependencies</artifactId>
+        <version>${spring-cloud.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+      <dependency>
+        <groupId>com.azure.spring</groupId>
+        <artifactId>spring-cloud-azure-dependencies</artifactId>
+        <version>${spring-cloud-azure.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
+  <build>
+    <plugins>
+      <!-- Test coverage report, read by SonarQube Cloud -->
+      <plugin>
+        <groupId>org.jacoco</groupId>
+        <artifactId>jacoco-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <goals><goal>prepare-agent</goal></goals>
+          </execution>
+          <execution>
+            <id>report</id>
+            <phase>verify</phase>
+            <goals><goal>report</goal></goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+
+    <pluginManagement>
+      <plugins>
+        <!--
+          OWASP Dependency-Check: run explicitly in CI with
+            mvn org.owasp:dependency-check-maven:aggregate
+          so it scans every module's JARs once, BEFORE any Docker image is built.
+        -->
+        <plugin>
+          <groupId>org.owasp</groupId>
+          <artifactId>dependency-check-maven</artifactId>
+          <version>${dependency-check.version}</version>
+          <configuration>
+            <failBuildOnCVSS>${failBuildOnCVSS}</failBuildOnCVSS>
+            <nvdApiKey>${nvdApiKey}</nvdApiKey>
+            <formats>
+              <format>HTML</format>
+              <format>JSON</format>
+              <format>SARIF</format>
+            </formats>
+            <suppressionFiles>
+              <suppressionFile>${maven.multiModuleProjectDirectory}/security/dc-suppressions.xml</suppressionFile>
+            </suppressionFiles>
+            <!-- OSS Index now requires an account; NVD + GitHub advisories are enough here -->
+            <ossindexAnalyzerEnabled>false</ossindexAnalyzerEnabled>
+            <!-- We only ship Java: skip analyzers for other ecosystems -->
+            <nodeAnalyzerEnabled>false</nodeAnalyzerEnabled>
+            <nodeAuditAnalyzerEnabled>false</nodeAuditAnalyzerEnabled>
+            <assemblyAnalyzerEnabled>false</assemblyAnalyzerEnabled>
+            <skipTestScope>true</skipTestScope>
+          </configuration>
+        </plugin>
+        <!-- Software Bill of Materials: the list of every component we ship -->
+        <plugin>
+          <groupId>org.cyclonedx</groupId>
+          <artifactId>cyclonedx-maven-plugin</artifactId>
+          <version>${cyclonedx.version}</version>
+        </plugin>
+        <plugin>
+          <groupId>org.sonarsource.scanner.maven</groupId>
+          <artifactId>sonar-maven-plugin</artifactId>
+          <version>${sonar-maven.version}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+  </build>
+</project>

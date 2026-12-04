@@ -1,0 +1,6 @@
+# Copy to primary.hcl (git-ignored) and fill in from `tofu output` in infra/bootstrap.
+resource_group_name  = "rg-pulse-tfstate"
+storage_account_name = "sttfstateXXXXXX"
+container_name       = "tfstate"
+key                  = "prod-primary.tfstate"
+use_azuread_auth     = true

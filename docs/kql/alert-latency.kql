@@ -1,0 +1,9 @@
+// The safety SLO, live: reading taken -> alert on the dashboard, p50/p95/p99 per minute.
+// Run in Application Insights -> Logs. Pin to a dashboard / Azure Workbook for the demo.
+traces
+| where message startswith "ALERT_DELIVERED"
+| extend ms = toint(extract(@"latencyMs=(-?\d+)", 1, message))
+| where ms >= 0
+| summarize p50 = percentile(ms, 50), p95 = percentile(ms, 95), p99 = percentile(ms, 99), alerts = count()
+    by bin(timestamp, 1m)
+| render timechart

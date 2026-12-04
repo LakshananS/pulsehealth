@@ -1,0 +1,30 @@
+# Azure Container Apps: managed identity everywhere (AZURE_CLIENT_ID selects it).
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:10000}
+      username: ${REDIS_USERNAME}
+      ssl:
+        enabled: true
+      azure:
+        passwordless-enabled: true
+  cloud:
+    azure:
+      credential:
+        managed-identity-enabled: true
+        client-id: ${AZURE_CLIENT_ID}
+
+pulse:
+  servicebus:
+    connection-string: ""
+    namespace: ${SERVICEBUS_NAMESPACE}
+  cosmos:
+    key: ""
+    endpoint: ${COSMOS_ENDPOINT}
+    create-containers: false
+  storage:
+    connection-string: ""
+    account-url: ${STORAGE_ACCOUNT_URL}
+    create-containers: false

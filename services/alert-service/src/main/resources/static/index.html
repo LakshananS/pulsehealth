@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PulseHealth: ward alert board</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e4e7ec;
+          --high:#b42318; --high-bg:#fef3f2; --med:#b54708; --med-bg:#fffaeb; --ok:#027a48; --ok-bg:#ecfdf3; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  header { display:flex; align-items:center; gap:16px; padding:16px 24px; background:var(--card); border-bottom:1px solid var(--line); }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  .pill { font-size:12px; padding:2px 10px; border-radius:999px; background:var(--line); color:var(--muted); }
+  .pill.live { background:var(--ok-bg); color:var(--ok); }
+  main { max-width:1100px; margin:24px auto; padding:0 24px; }
+  .bar { display:flex; gap:12px; align-items:center; margin-bottom:16px; color:var(--muted); }
+  select, label { font:inherit; }
+  table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  th, td { text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:600; background:#fafbfc; }
+  tr.flash { animation: flash 1.2s ease-out; }
+  @keyframes flash { from { background:#fff6d6; } to { background:transparent; } }
+  .sev { font-weight:600; font-size:12px; padding:2px 8px; border-radius:6px; }
+  .sev.HIGH { color:var(--high); background:var(--high-bg); }
+  .sev.MEDIUM { color:var(--med); background:var(--med-bg); }
+  .state { font-size:12px; color:var(--muted); }
+  .state.ESCALATED { color:var(--high); font-weight:600; }
+  .state.ACKED { color:var(--ok); }
+  button { font:inherit; font-size:13px; padding:4px 12px; border-radius:8px; border:1px solid var(--line); background:#fff; cursor:pointer; }
+  button:hover { border-color:#98a2b3; }
+  .muted { color:var(--muted); font-size:13px; }
+  .empty { padding:32px; text-align:center; color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ward alert board</h1>
+  <span id="conn" class="pill">connecting…</span>
+  <span class="muted">Patients are shown by pseudonymous reference only.</span>
+</header>
+<main>
+  <div class="bar">
+    <label>Hospital
+      <select id="hospital"><option value="">All</option></select>
+    </label>
+    <label><input type="checkbox" id="openOnly" checked> Unacknowledged only</label>
+    <span id="count"></span>
+  </div>
+  <table>
+    <thead><tr>
+      <th>Detected</th><th>Severity</th><th>Type</th><th>Patient</th><th>Hospital / device</th>
+      <th>Detail</th><th>Latency</th><th>State</th><th></th>
+    </tr></thead>
+    <tbody id="rows"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
+  </table>
+</main>
+<script>
+  const alerts = new Map();
+  const $ = (id) => document.getElementById(id);
+  for (let i = 1; i <= 12; i++) {
+    const h = 'h' + String(i).padStart(2, '0');
+    $('hospital').insertAdjacentHTML('beforeend', `<option>${h}</option>`);
+  }
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function render(flashId) {
+    const hosp = $('hospital').value, openOnly = $('openOnly').checked;
+    const list = [...alerts.values()]
+      .filter(a => !hosp || a.hospitalId === hosp)
+      .filter(a => !openOnly || a.state !== 'ACKED')
+      .sort((a, b) => (b.detectedAt || '').localeCompare(a.detectedAt || ''));
+    $('count').textContent = list.length + ' shown';
+    if (!list.length) { $('rows').innerHTML = '<tr><td colspan="9" class="empty">No alerts</td></tr>'; return; }
+    $('rows').innerHTML = list.map(a => `
+      <tr class="${a.id === flashId ? 'flash' : ''}">
+        <td>${esc(new Date(a.detectedAt).toLocaleTimeString())}</td>
+        <td><span class="sev ${esc(a.severity)}">${esc(a.severity)}</span></td>
+        <td>${esc(a.type)}</td>
+        <td>${esc(a.patientRef)}</td>
+        <td>${esc(a.hospitalId)}<br><span class="muted">${esc(a.deviceId)}</span></td>
+        <td>${esc(a.detail)}</td>
+        <td>${a.latencyMs >= 0 ? esc(a.latencyMs) + ' ms' : '–'}</td>
+        <td><span class="state ${esc(a.state)}">${esc(a.state)}</span>${a.ackBy ? '<br><span class="muted">' + esc(a.ackBy) + '</span>' : ''}</td>
+        <td>${a.state !== 'ACKED' ? `<button data-id="${esc(a.id)}">Acknowledge</button>` : ''}</td>
+      </tr>`).join('');
+  }
+
+  $('rows').addEventListener('click', async (e) => {
+    const id = e.target.dataset && e.target.dataset.id;
+    if (!id) return;
+    e.target.disabled = true;
+    const res = await fetch(`api/alerts/${encodeURIComponent(id)}/ack`, { method: 'POST' });
+    if (!res.ok) { e.target.disabled = false; alert('Acknowledge failed: ' + res.status); }
+  });
+  $('hospital').addEventListener('change', () => render());
+  $('openOnly').addEventListener('change', () => render());
+
+  async function load() {
+    const res = await fetch('api/alerts?max=200');
+    (await res.json()).forEach(a => alerts.set(a.id, a));
+    render();
+  }
+
+  function connect() {
+    const es = new EventSource('api/alerts/stream');
+    es.onopen = () => { $('conn').textContent = 'live'; $('conn').className = 'pill live'; };
+    es.onerror = () => { $('conn').textContent = 'reconnecting…'; $('conn').className = 'pill'; };
+    es.addEventListener('alert', (msg) => {
+      const a = JSON.parse(msg.data);
+      alerts.set(a.id, Object.assign(alerts.get(a.id) || {}, a));
+      render(a.id);
+    });
+  }
+
+  load().then(connect);
+</script>
+</body>
+</html>

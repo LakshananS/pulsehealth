@@ -1,0 +1,118 @@
+# Infrastructure pipeline (OpenTofu).
+#
+#   pull request touching infra/**  -> fmt, validate, tflint, Trivy IaC scan, plan (posted as a PR comment)
+#   manual run (workflow_dispatch)  -> plan / apply / destroy for primary or secondary,
+#                                      behind the "infra" environment (add a required reviewer)
+#
+# The FIRST apply is done from a laptop (docs/AZURE-DEPLOY.md), because the GitHub
+# identity itself is created by OpenTofu. Afterwards the GitHub identity needs, at
+# subscription scope: Contributor + Role Based Access Control Administrator
+# (it creates role assignments). Grant those once, by hand, and say so in the report.
+#
+# Secrets: TF_STATE_PASSPHRASE.  Vars: TFSTATE_RG, TFSTATE_ACCOUNT, AZURE_* (as in app-ci).
+
+name: infra
+
+on:
+  pull_request:
+    paths: ["infra/**", ".github/workflows/infra.yml"]
+  workflow_dispatch:
+    inputs:
+      stack:
+        description: Which region stack
+        type: choice
+        options: [primary, secondary]
+        default: primary
+      action:
+        description: What to do
+        type: choice
+        options: [plan, apply, destroy]
+        default: plan
+
+permissions:
+  contents: read
+  id-token: write
+  pull-requests: write
+
+env:
+  TOFU_VERSION: "1.13.9"
+  TF_VAR_state_passphrase: ${{ secrets.TF_STATE_PASSPHRASE }}
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+jobs:
+  static-checks:
+    name: fmt · validate · tflint · Trivy IaC
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - name: Format
+        run: tofu fmt -check -recursive infra
+      - name: Validate
+        working-directory: infra/live
+        run: |
+          tofu init -backend=false
+          tofu validate
+      - uses: terraform-linters/setup-tflint@v4
+      - name: tflint
+        working-directory: infra
+        run: tflint --recursive
+      - name: Trivy misconfiguration scan (public blobs, weak TLS, open firewalls...)
+        uses: aquasecurity/trivy-action@v0.36.0  # pin to the release commit SHA: see docs/SUPPLY-CHAIN.md
+        with:
+          scan-type: config
+          scan-ref: infra
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          trivyignores: infra/.trivyignore
+
+  plan-or-apply:
+    name: ${{ github.event.inputs.action || 'plan' }} (${{ github.event.inputs.stack || 'primary' }})
+    needs: static-checks
+    if: vars.TFSTATE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    environment: ${{ (github.event.inputs.action == 'apply' || github.event.inputs.action == 'destroy') && 'infra' || '' }}
+    defaults:
+      run:
+        working-directory: infra/live
+    env:
+      STACK: ${{ github.event.inputs.stack || 'primary' }}
+      ACTION: ${{ github.event.inputs.action || 'plan' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+      - name: Init (remote, encrypted state)
+        run: >
+          tofu init
+          -backend-config="resource_group_name=${{ vars.TFSTATE_RG }}"
+          -backend-config="storage_account_name=${{ vars.TFSTATE_ACCOUNT }}"
+          -backend-config="container_name=tfstate"
+          -backend-config="key=prod-${STACK}.tfstate"
+          -backend-config="use_azuread_auth=true"
+          -backend-config="use_oidc=true"
+      - name: Plan
+        id: plan
+        run: |
+          DESTROY=""; [ "$ACTION" = "destroy" ] && DESTROY="-destroy"
+          tofu plan $DESTROY -input=false -no-color -var-file="env/${STACK}.tfvars" -out=tfplan | tee plan.txt
+      - name: Post plan to the pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('infra/live/plan.txt', 'utf8').slice(-60000);
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+              body: '### OpenTofu plan (' + process.env.STACK + ')\n```\n' + plan + '\n```'
+            });
+      - name: Apply
+        if: env.ACTION == 'apply' || env.ACTION == 'destroy'
+        run: tofu apply -input=false tfplan

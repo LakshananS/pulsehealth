@@ -1,0 +1,61 @@
+# alert-service configuration. Defaults point at the local docker compose stack;
+# the keys below are the PUBLISHED emulator / Azurite development keys.
+
+server:
+  port: ${PORT:8083}
+
+spring:
+  application:
+    name: alert-service
+  threads:
+    virtual:
+      enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+pulse:
+  escalate-after-ms: ${ESCALATE_AFTER_MS:60000}   # unacknowledged for 60 s -> escalate
+  escalation-sweep-ms: 10000
+
+  servicebus:
+    enabled: ${SERVICEBUS_ENABLED:true}
+    connection-string: ${SERVICEBUS_CONNECTION_STRING:Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+    namespace: ${SERVICEBUS_NAMESPACE:}
+    alerts-topic: alerts
+    subscription: dashboard
+
+  cosmos:
+    enabled: ${COSMOS_ENABLED:true}
+    endpoint: ${COSMOS_ENDPOINT:http://localhost:8081}
+    key: ${COSMOS_KEY:C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==}
+    database: pulse
+    alerts-container: alerts
+    create-containers: ${COSMOS_CREATE_CONTAINERS:true}
+
+  audit:
+    enabled: ${AUDIT_ENABLED:true}
+    flush-ms: ${AUDIT_FLUSH_MS:60000}
+
+  storage:
+    connection-string: ${STORAGE_CONNECTION_STRING:DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;}
+    account-url: ${STORAGE_ACCOUNT_URL:}
+    audit-container: audit
+    create-containers: ${STORAGE_CREATE_CONTAINERS:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+
+logging:
+  level:
+    com.azure: WARN
+    lk.ousl.pulsehealth: INFO

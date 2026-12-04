@@ -1,0 +1,77 @@
+# Local stand-ins for every Azure service, so development costs nothing.
+#
+#   Azure service          Local stand-in                         Host port(s)
+#   ---------------------  -------------------------------------  ------------
+#   Event Hubs             Event Hubs emulator                    5672
+#   Service Bus            Service Bus emulator (+ SQL Server)    5673
+#   Cosmos DB for NoSQL    Cosmos DB Linux emulator (vNext)       8081, 1234 (data explorer)
+#   Blob Storage           Azurite                                10000
+#   Azure Managed Redis    Redis 7                                6379
+#
+# Profiles let you start only what a phase needs:
+#   docker compose up -d                          -> phase 1 (Event Hubs, Azurite, Redis)
+#   docker compose --profile phase2 up -d         -> + Service Bus
+#   docker compose --profile full up -d           -> everything (needs ~6 GB free RAM)
+#
+# All keys used against these containers are Microsoft's PUBLISHED development keys.
+# By starting the emulators you accept their licence terms (ACCEPT_EULA below).
+
+name: pulsehealth
+
+services:
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    command: >
+      azurite --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0
+      --skipApiVersionCheck --loose
+    ports:
+      - "10000:10000"
+      - "10001:10001"
+      - "10002:10002"
+
+  eventhubs:
+    image: mcr.microsoft.com/azure-messaging/eventhubs-emulator:latest
+    depends_on: [azurite]
+    volumes:
+      - ./emulator/eventhubs-config.json:/Eventhubs_Emulator/ConfigFiles/Config.json:ro
+    environment:
+      BLOB_SERVER: azurite
+      METADATA_SERVER: azurite
+      ACCEPT_EULA: "Y"
+    ports:
+      - "5672:5672"
+      - "5300:5300"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  # ---- phase 2: Service Bus (the emulator stores its state in SQL Server) ----
+  mssql:
+    profiles: [phase2, full]
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_SA_PASSWORD: "LocalDev_Only_Pa55!"   # local container only, never used in Azure
+
+  servicebus:
+    profiles: [phase2, full]
+    image: mcr.microsoft.com/azure-messaging/servicebus-emulator:latest
+    depends_on: [mssql]
+    volumes:
+      - ./emulator/servicebus-config.json:/ServiceBus_Emulator/ConfigFiles/Config.json:ro
+    environment:
+      SQL_SERVER: mssql
+      MSSQL_SA_PASSWORD: "LocalDev_Only_Pa55!"
+      ACCEPT_EULA: "Y"
+    ports:
+      - "5673:5672"     # host 5673 -> container 5672, because Event Hubs already uses 5672
+
+  # ---- phase 3: Cosmos DB ----
+  cosmos:
+    profiles: [full]
+    image: mcr.microsoft.com/cosmosdb/linux/azure-cosmos-emulator:vnext-preview
+    ports:
+      - "8081:8081"     # API (HTTP)
+      - "1234:1234"     # Data Explorer in your browser: http://localhost:1234

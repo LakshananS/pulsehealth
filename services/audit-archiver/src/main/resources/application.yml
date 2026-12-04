@@ -1,0 +1,40 @@
+# audit-archiver: defaults point at the local emulators (published dev keys).
+
+server:
+  port: ${PORT:8084}
+
+spring:
+  application:
+    name: audit-archiver
+
+pulse:
+  eventhubs:
+    connection-string: ${EVENTHUBS_CONNECTION_STRING:Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+    namespace: ${EVENTHUBS_NAMESPACE:}
+    event-hub: telemetry
+    consumer-group: archiver
+
+  storage:
+    connection-string: ${STORAGE_CONNECTION_STRING:DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;}
+    account-url: ${STORAGE_ACCOUNT_URL:}
+    raw-container: telemetry-raw
+    checkpoint-container: archiver-checkpoints
+    create-containers: ${STORAGE_CREATE_CONTAINERS:true}
+
+  archiver:
+    flush-ms: ${ARCHIVER_FLUSH_MS:30000}   # 30 s locally so you can see files quickly; 300000 in Azure
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+logging:
+  level:
+    com.azure: WARN
+    lk.ousl.pulsehealth: INFO

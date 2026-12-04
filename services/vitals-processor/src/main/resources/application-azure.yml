@@ -1,0 +1,38 @@
+# Active in Azure Container Apps (SPRING_PROFILES_ACTIVE=azure).
+# Every connection uses the app's user-assigned managed identity:
+# AZURE_CLIENT_ID tells the SDKs which identity to use. No keys, no passwords.
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT:10000}
+      username: ${REDIS_USERNAME}        # = object (principal) id of the managed identity
+      ssl:
+        enabled: true
+      azure:
+        passwordless-enabled: true       # Entra ID token instead of an access key
+
+  cloud:
+    azure:
+      credential:
+        managed-identity-enabled: true
+        client-id: ${AZURE_CLIENT_ID}
+      eventhubs:
+        connection-string: ""
+        namespace: ${EVENTHUBS_NAMESPACE_NAME}          # short name, e.g. evhns-pulse-prod-ci
+        processor:
+          checkpoint-store:
+            connection-string: ""
+            account-name: ${STORAGE_ACCOUNT_NAME}
+            endpoint: https://${STORAGE_ACCOUNT_NAME}.blob.core.windows.net   # overrides the Azurite default
+            create-container-if-not-exists: false       # OpenTofu creates it
+
+pulse:
+  servicebus:
+    connection-string: ""
+    namespace: ${SERVICEBUS_NAMESPACE}                 # FQDN, e.g. sbns-pulse-prod-ci.servicebus.windows.net
+  cosmos:
+    key: ""
+    endpoint: ${COSMOS_ENDPOINT}
+    create-containers: false

@@ -1,0 +1,94 @@
+# vitals-processor configuration.
+# Every value that differs between laptop and Azure comes from an environment
+# variable, with a default that points at the local docker compose stack.
+# The defaults are the PUBLISHED development keys of the Microsoft emulators
+# and Azurite. They only work against local emulators, so they are not secrets.
+# In Azure, the "azure" profile (application-azure.yml) replaces every one of
+# them with managed identity: no key at all.
+
+server:
+  port: ${PORT:8082}
+
+spring:
+  application:
+    name: vitals-processor
+  threads:
+    virtual:
+      enabled: true          # Java 21 virtual threads for I/O-heavy work
+
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+
+  cloud:
+    azure:
+      eventhubs:
+        connection-string: ${EVENTHUBS_CONNECTION_STRING:Endpoint=sb://localhost;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+        processor:
+          checkpoint-store:
+            container-name: checkpoints
+            # Required for the checkpoint-store auto-config to activate, even with a connection string.
+            # Once account-name is set the SDK builds a *.blob.core.windows.net URL, so point it at Azurite.
+            account-name: ${STORAGE_ACCOUNT_NAME:devstoreaccount1}
+            endpoint: ${CHECKPOINT_STORAGE_ENDPOINT:http://127.0.0.1:10000/devstoreaccount1}
+            create-container-if-not-exists: true
+            connection-string: ${CHECKPOINT_STORAGE_CONNECTION_STRING:DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;}
+
+    function:
+      definition: telemetry          # the Consumer bean in TelemetryConsumerConfig
+
+    stream:
+      bindings:
+        telemetry-in-0:
+          destination: telemetry     # event hub name
+          group: processor           # consumer group
+      eventhubs:
+        bindings:
+          telemetry-in-0:
+            consumer:
+              checkpoint:
+                # Save progress every 5 s. After a crash we replay at most ~5 s
+                # of events; the de-duplication step drops the repeats.
+                mode: TIME
+                interval: 5s
+
+pulse:
+  silence-threshold-ms: 15000
+  silence-sweep-ms: 5000
+
+  servicebus:
+    enabled: ${SERVICEBUS_ENABLED:true}
+    # Service Bus emulator, mapped to host port 5673 so it doesn't clash with the Event Hubs emulator on 5672
+    connection-string: ${SERVICEBUS_CONNECTION_STRING:Endpoint=sb://localhost:5673;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=SAS_KEY_VALUE;UseDevelopmentEmulator=true;}
+    namespace: ${SERVICEBUS_NAMESPACE:}
+    alerts-topic: alerts
+    invalid-queue: telemetry-invalid
+
+  cosmos:
+    enabled: ${COSMOS_ENABLED:true}
+    endpoint: ${COSMOS_ENDPOINT:http://localhost:8081}
+    # Published Cosmos DB emulator key (works only against the local emulator)
+    key: ${COSMOS_KEY:C2y6yDjf5/R+ob0N8A7Cgv30VRDJIWEHLM+4QDU5DE2nQ9nDuVTqobD4b8mGGyPMbIZnqyMsEcaGQy67XIw/Jw==}
+    database: pulse
+    vitals-container: vitals
+    create-containers: ${COSMOS_CREATE_CONTAINERS:true}
+
+  history:
+    flush-ms: 20000
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: always   # demo: shows the redis component as UP
+      probes:
+        enabled: true        # /actuator/health/liveness and /readiness for Container Apps
+
+logging:
+  level:
+    com.azure: WARN          # the SDK is chatty at INFO
+    lk.ousl.pulsehealth: INFO
