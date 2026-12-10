@@ -134,6 +134,18 @@ locals {
         SIM_DEVICES         = tostring(var.simulator_devices)
       }
     }
+    patient-service = {
+      revision_mode = "Single"
+      port          = 8085
+      external      = true
+      min           = 1
+      max           = 5
+      cpu           = 0.25
+      memory        = "0.5Gi"
+      env = {
+        SIM_DEVICES = tostring(var.simulator_devices)
+      }
+    }
   }
 }
 
@@ -259,7 +271,7 @@ resource "azurerm_container_app" "app" {
     }
 
     dynamic "http_scale_rule" {
-      for_each = each.key == "alert-service" ? [1] : []
+      for_each = contains(["alert-service", "patient-service"], each.key) ? [1] : []
       content {
         name                = "http"
         concurrent_requests = "50"

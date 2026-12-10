@@ -26,7 +26,7 @@ locals {
   is_primary = var.role == "primary"
   tags       = merge(var.tags, { env = var.env, region = var.location, role = var.role })
 
-  services = ["vitals-processor", "alert-service", "audit-archiver", "device-simulator"]
+  services = ["vitals-processor", "alert-service", "audit-archiver", "device-simulator", "patient-service"]
 
   cosmos_account_id = local.is_primary ? module.cosmos[0].account_id : var.shared_cosmos_account_id
   cosmos_endpoint   = local.is_primary ? module.cosmos[0].endpoint : var.shared_cosmos_endpoint
