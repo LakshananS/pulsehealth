@@ -166,7 +166,7 @@ resource "azurerm_container_app_environment" "this" {
 
 resource "azurerm_container_app" "app" {
   for_each                     = local.apps
-  name                         = "ca-${var.name}-${each.key}"
+  name                         = trimsuffix(substr("ca-${var.name}-${each.key}", 0, 32), "-")
   container_app_environment_id = azurerm_container_app_environment.this.id
   resource_group_name          = var.resource_group_name
   revision_mode                = each.value.revision_mode
